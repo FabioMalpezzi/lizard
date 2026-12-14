@@ -1,5 +1,18 @@
 # Change Log
 
+## 1.26.1+senso.1
+
+First Senso build of 1.26.1: the official 1.26.1 with the fixes not yet in a
+release. Four fixes of 1.26.0+senso.2 are in 1.26.1 and are no longer carried:
+the NLOC of a prefixed triple-quoted Python string (PR #568), "//" in JSX
+element text (PR #567), the empty JSX text token between two child elements
+(PR #571) and the `||` of a Rust closure without parameters (PR #569). Still
+carried, for Python: the inline functions and suite boundaries of PR #530 (by
+another author, still open). For Go, Rust, Java, C and C++, nesting and
+duplicates: the fixes of branches rebuild/13 to rebuild/17 and rebuild/21 to
+rebuild/29. Of rebuild/18 and rebuild/20 (Java enum constants and the name of
+the outer class) only the tests are left: 1.26.0 already reads those forms.
+
 ## 1.26.1
 
 ### Bug Fixes
