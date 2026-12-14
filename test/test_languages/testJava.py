@@ -342,3 +342,103 @@ public void test() {
         result = get_java_function_list(code)
         self.assertEqual(1, len(result))
         self.assertEqual("test", result[0].name)
+
+    def test_enum_constant_with_a_body(self):
+        result = get_java_function_list("""
+enum Operation {
+  PLUS("+") {
+    int apply(int a, int b) {
+      return a + b;
+    }
+  },
+  MINUS("-") {
+    int apply(int a, int b) {
+      if (a > b) {
+        return a - b;
+      }
+      return 0;
+    }
+  };
+
+  private final String sign;
+
+  Operation(String sign) {
+    this.sign = sign;
+  }
+
+  abstract int apply(int a, int b);
+}
+""")
+        self.assertEqual(
+            ['Operation::apply', 'Operation::apply', 'Operation::Operation'],
+            [f.name for f in result])
+        self.assertEqual([(4, 6), (9, 14), (19, 21)],
+                         [(f.start_line, f.end_line) for f in result])
+        self.assertEqual([1, 2, 1],
+                         [f.cyclomatic_complexity for f in result])
+        self.assertEqual(2, result[0].parameter_count)
+
+    def test_enum_constants_without_a_body(self):
+        result = get_java_function_list("""
+enum Level {
+  LOW(1), HIGH(compute(2, 3)), @Deprecated NONE;
+
+  private final int value;
+
+  Level(int value) {
+    this.value = value;
+  }
+
+  int value() {
+    return value;
+  }
+}
+""")
+        self.assertEqual(['Level::Level', 'Level::value'],
+                         [f.name for f in result])
+
+    def test_method_of_the_outer_class_after_an_inner_class(self):
+        result = get_java_function_list("""
+class Outer {
+  int before(int a) {
+    return a;
+  }
+
+  class Inner {
+    int inside(int a) {
+      return a;
+    }
+  }
+
+  int after(int a) {
+    return a;
+  }
+}
+""")
+        self.assertEqual(['Outer::before', 'Inner::inside', 'Outer::after'],
+                         [f.name for f in result])
+
+    def test_wildcard_of_a_nested_generic_type_is_not_a_decision(self):
+        result = get_java_function_list("""
+class A {
+  int total(Map<String, ? extends List<Integer>> map) {
+    int t = 0;
+    for (Map.Entry<String, ? extends List<Integer>> e : map.entrySet()) {
+      List<? super Map<String, Integer>> other = null;
+      t += e.getValue().size();
+    }
+    return t > 0 ? t : 0;
+  }
+}
+""")
+        self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_array_parameter_with_brackets_after_the_name(self):
+        result = get_java_function_list("""
+class A {
+  int size(String names[], int extra) {
+    return names.length + extra;
+  }
+}
+""")
+        self.assertEqual(['names', 'extra'], result[0].parameters)

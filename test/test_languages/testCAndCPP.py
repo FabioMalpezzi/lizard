@@ -524,6 +524,65 @@ class Test_c_cpp_lizard(unittest.TestCase):
         self.assertEqual("foo", result[0].name)
         self.assertEqual("bar", result[1].name)
 
+class Test_array_parameters(unittest.TestCase):
+
+    def test_array_parameter(self):
+        result = get_cpp_function_list(
+            "int main(int argc, char *argv[]) { return argc; }")
+        self.assertEqual(2, result[0].parameter_count)
+        self.assertEqual(['argc', 'argv'], result[0].parameters)
+
+    def test_array_parameter_with_a_size(self):
+        result = get_cpp_function_list(
+            "int sum(int v[10], int m[2][3], int n) { return n; }")
+        self.assertEqual(['v', 'm', 'n'], result[0].parameters)
+
+
+class Test_function_pointer_parameters(unittest.TestCase):
+
+    def parameter_counts(self, code):
+        return [f.parameter_count for f in get_cpp_function_list(code)]
+
+    def test_pointer_to_a_function_that_returns_void(self):
+        self.assertEqual([2, 2, 2], self.parameter_counts("""
+            void a(void (*cb)(int, void *), void *ud) { }
+            void b(void (*handlers[4])(int), int n) { }
+            void c(void* ud, void (*cb)(void*)) { }
+            """))
+
+    def test_void_alone_is_no_parameter(self):
+        result = get_cpp_function_list("int a(void) { return 1; }")
+        self.assertEqual(0, result[0].parameter_count)
+        self.assertEqual("a()", result[0].long_name)
+
+
+class Test_brackets_in_parameters(unittest.TestCase):
+
+    def parameter_counts(self, code):
+        return [f.parameter_count for f in get_cpp_function_list(code)]
+
+    def test_shift_operator_in_the_arguments_of_a_macro(self):
+        result = get_cpp_function_list("""
+            class J {
+                DEPRECATED_FOR(3.0.0, operator>>(std::istream&, J&))
+                friend std::istream& operator<<(J& j, std::istream& i)
+                {
+                    return operator>>(i, j);
+                }
+                const char* type_name() const { return "x"; }
+            };
+            int after(int a) { return a; }
+            """)
+        self.assertEqual(['J::operator < <', 'J::type_name', 'after'],
+                         [f.name for f in result])
+
+    def test_comparison_in_a_default_value_stays_in_its_function(self):
+        self.assertEqual([2, 2], self.parameter_counts("""
+            void a(int x, int z = b < c ? 1 : 2) { }
+            void d(int a[] = nullptr, char const * const names[] = {}) { }
+            """))
+
+
 class Test_cpp11_Attributes(unittest.TestCase):
     """C++11 extendable attributes can appear pretty much anywhere."""
 
@@ -673,6 +732,251 @@ int mySecondFunction()
                         "Function should start at line 3 after macro and empty line")
         self.assertEqual(6, result[0].end_line,
                         "Function should end at line 6")
+
+
+    def test_brace_opened_in_both_branches_of_ifdef(self):
+        result = get_cpp_function_list("""
+int a(int x) {
+#ifdef A
+  if (x > 3) {
+#else
+  if (x > 5) {
+#endif
+    x = 3;
+  }
+  return x;
+}
+
+int b(int x) {
+  return x;
+}
+""")
+        self.assertEqual(['a', 'b'], [f.name for f in result])
+        self.assertEqual((2, 11), (result[0].start_line, result[0].end_line))
+        self.assertEqual((13, 15), (result[1].start_line, result[1].end_line))
+
+    def test_brace_opened_in_three_branches(self):
+        result = get_cpp_function_list("""
+int a(int x) {
+#if defined(A)
+  if (x > 3) {
+#elif defined(B)
+  if (x > 4) {
+#else
+  if (x > 5) {
+#endif
+    x = 3;
+  }
+  return x;
+}
+int b(int x) { return x; }
+""")
+        self.assertEqual(['a', 'b'], [f.name for f in result])
+        self.assertEqual(13, result[0].end_line)
+
+    def test_parenthesis_opened_in_both_branches_of_ifdef(self):
+        result = get_cpp_function_list("""
+int a(int x, int y) {
+#ifdef A
+  if (x > 3 &&
+#else
+  if (x > 5 &&
+#endif
+      y > 0) {
+    return 1;
+  }
+  return 0;
+}
+int b(int x) { return x; }
+""")
+        self.assertEqual(['a', 'b'], [f.name for f in result])
+        # 1, the #ifdef, the "if" and the "&&" of the first branch
+        self.assertEqual(4, result[0].cyclomatic_complexity)
+
+    def test_balanced_branches_of_ifdef_are_both_read(self):
+        result = get_cpp_function_list("""
+#ifdef A
+int f() { return 1; }
+#else
+int g() { return 2; }
+#endif
+int h(int x) {
+#ifdef A
+  if (x > 3) { x = 3; }
+#else
+  if (x > 5) { x = 5; }
+#endif
+  return x;
+}
+""")
+        self.assertEqual(['f', 'g', 'h'], [f.name for f in result])
+        self.assertEqual(4, result[2].cyclomatic_complexity)
+
+    def test_parenthesis_after_a_tilde_in_a_branch_of_if(self):
+        result = get_cpp_function_list("""
+int f(int mode, int x) {
+#if defined(_WIN32)
+    mode &= ~(1 | 2);
+#else
+    if (x > 0 && mode) {
+        for (;;) { x--; }
+    }
+#endif
+    return mode;
+}
+#ifdef A
+static int mask(int m) { return m & ~(4); }
+#else
+static int only_else(int m) { if (m) { return 1; } return 0; }
+#endif
+""")
+        self.assertEqual(['f', 'mask', 'only_else'], [f.name for f in result])
+        # 1, the #if, "if", "&&" and "for"
+        self.assertEqual(5, result[0].cyclomatic_complexity)
+        self.assertEqual(2, result[2].cyclomatic_complexity)
+
+    def test_functions_in_else_after_extern_c_brace(self):
+        result = get_cpp_function_list("""
+#ifdef __cplusplus
+extern "C" {
+#else
+static int c_only(int a) { if (a) { return 1; } return 0; }
+#endif
+int api(int x) { return x; }
+#ifdef __cplusplus
+}
+#endif
+int after(int x) { return x; }
+""")
+        self.assertEqual(['c_only', 'api', 'after'], [f.name for f in result])
+        self.assertEqual(2, result[0].cyclomatic_complexity)
+
+    def test_balanced_else_after_brace_closed_by_another_ifdef(self):
+        result = get_cpp_function_list("""
+int h(int x) {
+#ifdef A
+  if (x > 1) {
+#else
+  x = x > 2 ? 3 : 4;
+  while (x) { x--; }
+#endif
+    x++;
+#ifdef A
+  }
+#endif
+  return x;
+}
+int after(int x) { return x; }
+""")
+        self.assertEqual(['h', 'after'], [f.name for f in result])
+        self.assertEqual((2, 14), (result[0].start_line, result[0].end_line))
+        # 1, two #ifdef, "if", "?" and "while"
+        self.assertEqual(6, result[0].cyclomatic_complexity)
+
+    def test_unbalanced_if_0_is_the_branch_not_read(self):
+        result = get_cpp_function_list("""
+#if 0
+void disabled(void) { broken(
+#else
+int enabled1(int a) { return a; }
+int enabled2(int a) { return a ? 1 : 2; }
+#endif
+int after(void) { return 0; }
+int g(int x) {
+#if 0
+  if (x > 3) {
+#else
+  if (x > 5 && x < 9) {
+#endif
+    x = 3;
+  }
+  return x;
+}
+""")
+        self.assertEqual(['enabled1', 'enabled2', 'after', 'g'],
+                         [f.name for f in result])
+        # 1, the #if, "if" and "&&"
+        self.assertEqual(4, result[3].cyclomatic_complexity)
+
+    def test_balanced_if_0_is_read(self):
+        result = get_cpp_function_list("""
+#if 0
+int old(int a) { return a; }
+#endif
+int now(int a) { return a; }
+""")
+        self.assertEqual(['old', 'now'], [f.name for f in result])
+
+    def test_unbalanced_branch_in_a_nested_conditional(self):
+        result = get_cpp_function_list("""
+int a(int x) {
+#ifdef A
+# ifdef B
+  if (x > 3) {
+# else
+  if (x > 4) {
+# endif
+#else
+  if (x > 5) {
+#endif
+    x = 3;
+  }
+  return x;
+}
+int b(int x) { return x; }
+""")
+        self.assertEqual(['a', 'b'], [f.name for f in result])
+        self.assertEqual((2, 15), (result[0].start_line, result[0].end_line))
+
+    def test_function_in_an_unbalanced_else_is_not_read(self):
+        # Known limit: the second unbalanced branch is skipped as a whole,
+        # with the complete functions it may contain.
+        result = get_cpp_function_list("""
+#ifdef A
+int f(void) {
+#else
+static int helper(int a) { return a; }
+int f(int x) {
+#endif
+  return 1;
+}
+int after(int x) { return x; }
+""")
+        self.assertEqual(['f', 'after'], [f.name for f in result])
+        self.assertEqual(0, result[0].parameter_count)
+
+    def test_conditional_without_endif(self):
+        result = get_cpp_function_list("""
+#ifndef GUARD
+int a(int x) {
+#ifdef A
+  if (x > 3) {
+#else
+  if (x > 5) {
+#endif
+  }
+  return x;
+}
+int b(int x) { return x; }
+""")
+        self.assertEqual(['a', 'b'], [f.name for f in result])
+
+    def test_include_in_a_branch_not_read(self):
+        result = get_cpp_fileinfo("""
+int a(int x) {
+#ifdef A
+  if (x > 3) {
+#include "a.h"
+#else
+  if (x > 5) {
+#include "b.h"
+#endif
+  }
+  return x;
+}
+""")
+        self.assertEqual(1, len(result.function_list))
+        self.assertEqual(12, result.function_list[0].end_line)
 
 
 class Test_Big(unittest.TestCase):
@@ -907,3 +1211,45 @@ class Test_cpp_raw_string_literals(unittest.TestCase):
         self.assertEqual("b", result[1].name)
         self.assertEqual(5, result[1].start_line)
         self.assertEqual(8, result[1].end_line)
+
+class Test_override_final(unittest.TestCase):
+
+    def test_method_declared_override_final(self):
+        result = get_cpp_function_list("""
+class Derived final : public Base {
+ public:
+  int last() const override final {
+    if (n_ > 0) {
+      return 1;
+    }
+    return 0;
+  }
+  int other() final override { return 2; }
+  int one() override { return 3; }
+};
+int after(int a) { return a; }
+""")
+        self.assertEqual(
+            ['Derived::last', 'Derived::other', 'Derived::one', 'after'],
+            [f.name for f in result])
+        self.assertEqual((4, 9), (result[0].start_line, result[0].end_line))
+        self.assertEqual(2, result[0].cyclomatic_complexity)
+
+class Test_forwarding_reference(unittest.TestCase):
+
+    def test_auto_rvalue_reference_in_a_range_for(self):
+        result = get_cpp_function_list("""
+int sum(const std::vector<int>& list) {
+  int n = 0;
+  for (auto&& x : list) {
+    n += x;
+  }
+  for (const auto && y : list) {
+    n += y;
+  }
+  auto&& t = n;
+  return n > 0 && t > 0 ? n : 0;
+}
+""")
+        # 1, two "for", the "&&" and the "?" of the last line
+        self.assertEqual(5, result[0].cyclomatic_complexity)
