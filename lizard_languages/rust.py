@@ -53,6 +53,8 @@ class RustReader(CodeReader, CCppCommentsMixin):
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             r"|\.\.\.|\.\.=|\.\."  # ranges
+            # float literals, but not the fields in t.0.1
+            r"|(?<![\w)\]]\.)\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
