@@ -65,8 +65,9 @@ class RustReader(CodeReader, CCppCommentsMixin):
             addition += _RAW_STRING_TOKEN
             if token_class is None:
                 token_class = _rust_token_text
-        return CodeReader.generate_tokens(
-            _flatten_nested_comments(source_code), addition, token_class)
+        return _split_directives(CodeReader.generate_tokens(
+            _flatten_nested_comments(source_code), addition, token_class),
+            addition, token_class)
 
     def preprocess(self, tokens):
         """Normalize macro interpolations and empty closure openers."""
@@ -94,6 +95,46 @@ class RustReader(CodeReader, CCppCommentsMixin):
             else:
                 yield token
             last = token
+
+
+def _split_directives(tokens, addition, token_class):
+    """The shared tokenizer reads `#` and the rest of its line as a C
+    directive. In Rust what follows an attribute on its line is code,
+    as in `#[inline] fn one() {}`, and a `#` can be a token of a macro,
+    as in `Token![#]`: read it again."""
+    for token in tokens:
+        if (isinstance(token, str) and len(token) > 1 and token[0] == '#'
+                and not _INTERPOLATION.fullmatch(token)):
+            yield from _split_directive(token, addition, token_class)
+        else:
+            yield token
+
+
+def _split_directive(directive, addition, token_class):
+    def tokens_of(text):
+        return _split_directives(
+            CodeReader.generate_tokens(text, addition, token_class),
+            addition, token_class)
+
+    opening = 2 if directive.startswith('#!') else 1
+    if directive[opening:opening + 1] != '[':
+        if opening == 2:  # a shebang line
+            yield directive
+            return
+        yield '#'
+        yield from tokens_of(directive[1:])
+        return
+    # An attribute, #[inline] or #![allow(x)], stays one token.
+    rest = tokens_of(directive[opening:])
+    attribute, depth = directive[:opening], 0
+    for token in rest:
+        attribute += token
+        depth += {'[': 1, ']': -1}.get(token, 0)
+        if not depth:
+            yield attribute
+            yield from rest
+            return
+    yield directive  # the attribute goes on after this line
 
 
 def _rust_token_text(match):

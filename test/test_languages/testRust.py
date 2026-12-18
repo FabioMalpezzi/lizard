@@ -508,3 +508,35 @@ class TestRust(unittest.TestCase):
         ''')
         self.assertEqual([('keyword', 2, 4), ('after', 5, 7), ('statement', 8, 10), ('last', 11, 11)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_hash_is_not_the_start_of_a_directive(self):
+        result = get_rust_function_list('''
+        fn parse_outer(input: ParseStream) -> Result<Vec<Self>> {
+            let mut attrs = Vec::new();
+            while input.peek(Token![#]) {
+                attrs.push(input.call(single_parse_outer)?);
+            }
+            Ok(attrs)
+        }
+
+        #[inline] fn one() -> i32 { 1 }
+
+        #[cfg(test)]
+        fn two() -> i32 {
+            #![allow(unused)]
+            2
+        }
+        ''')
+        self.assertEqual(['parse_outer', 'one', 'two'], [f.name for f in result])
+        self.assertEqual(8, result[0].end_line)
+        self.assertEqual(3, result[0].cyclomatic_complexity)
+        self.assertEqual((13, 16), (result[2].start_line, result[2].end_line))
+
+    def test_attribute_stays_one_token(self):
+        result = get_rust_function_list('''
+        fn two() -> i32 {
+            #![allow(unused)]
+            2
+        }
+        ''')
+        self.assertEqual(10, result[0].token_count)
