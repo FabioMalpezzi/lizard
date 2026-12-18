@@ -20,9 +20,11 @@ class GoReader(CodeReader, CCppCommentsMixin):
     _control_flow_keywords = {'if', 'for'}
     _ternary_operators = set()
     # Nested structures (-ENS): "do" and "try" are names in Go, as in
-    # "c.do(req)", and "select" is a structure.
+    # "c.do(req)". A head runs up to the brace of its body, with ";"
+    # between its clauses.
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'switch', 'select'))
+    structure_head_up_to_brace = True
 
     def __init__(self, context):
         super(GoReader, self).__init__(context)

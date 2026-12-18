@@ -71,6 +71,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         super(LizardExtension, self).__init__(None)
         self._open_ifs = None
         self._if_head = False
+        self._head_up_to_brace = False
+        self._head = None
         self.structure_piles = [0]  # Invariant: must always have at least one element
         self._set_structure_keywords(self.structures)
 
@@ -88,6 +90,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         self._if_head = False
         self.structure_piles = [0]
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
+        self._head_up_to_brace = getattr(reader, 'structure_head_up_to_brace', False)
         self._open_if = False
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
@@ -186,7 +189,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                 if self._open_if:
                     self._state = self._in_if_expression_head
                 else:
-                    self._state = self._in_structure_head
+                    self._start_structure_head()
         elif token in ('.', '?.'):
             self._state = self._member_name
 
@@ -205,8 +208,25 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                 self._state(token)
                 return
         self._if_head = token == 'if'
-        self._state = self._in_structure_head
+        self._start_structure_head()
         if token != 'if':
+            self._state(token)
+
+    def _start_structure_head(self):
+        if self._head_up_to_brace:
+            self.pile_up_within_block()
+            self._head = _HeadUpToBrace()
+            self._state = self._in_head_up_to_brace
+        else:
+            self._state = self._in_structure_head
+
+    def _in_head_up_to_brace(self, token):
+        """Go: "for i := 0; i < n; i++ {" and "if v, ok := m[k]; ok {".
+        The ';' of the head does not end the structure."""
+        if self._head.ends_with(token) or (
+                self._head.is_outside_brackets()
+                and token in self._structure_keywords):
+            self._state = self._state_global
             self._state(token)
 
     def _in_if_expression_head(self, token):
@@ -245,6 +265,72 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _close_ifs(self, scope):
         while self._open_ifs and self._open_ifs[-1][0] >= scope:
             self._open_ifs.pop()
+
+
+class _HeadUpToBrace:  # pylint: disable=R0903
+    """Finds the brace of the body after the head of a Go structure.
+
+    The braces of a composite literal are not the body: the ones inside
+    parentheses or square brackets ("m[key{a, b}]"), after "struct" or
+    "interface", after the type that follows a "]" ("[]int{1, 2}",
+    "map[string]pkg.T{}"), and the values after an anonymous struct type
+    ("[]struct{ a int }{{1}, {2}}").
+    """
+
+    def __init__(self):
+        self._parentheses = 0
+        self._squares = 0
+        self._braces = 0
+        self._last_token = None
+        self._type_after_bracket = 0   # 1 after "]", 2 in the type name
+        self._closing_a_type = False
+        self._after_struct_type = False
+
+    def is_outside_brackets(self):
+        return (self._parentheses == 0 and self._squares == 0 and
+                self._braces == 0)
+
+    def ends_with(self, token):
+        last_token, self._last_token = self._last_token, token
+        if not self.is_outside_brackets():
+            self._inside_brackets(token)
+            return False
+        after_struct_type = self._after_struct_type
+        self._after_struct_type = False
+        if token == '(':
+            self._parentheses = 1
+            self._type_after_bracket = 0
+        elif token == '[':
+            self._squares = 1
+        elif token == '{':
+            self._closing_a_type = last_token in ('struct', 'interface')
+            if not (self._closing_a_type or after_struct_type or
+                    self._type_after_bracket == 2):
+                return True
+            self._braces = 1
+            self._type_after_bracket = 0
+        else:
+            self._follow_type_after_bracket(token)
+        return False
+
+    def _inside_brackets(self, token):
+        self._parentheses += {'(': 1, ')': -1}.get(token, 0)
+        self._squares += {'[': 1, ']': -1}.get(token, 0)
+        self._braces += {'{': 1, '}': -1}.get(token, 0)
+        if token == ']' and self.is_outside_brackets():
+            self._type_after_bracket = 1
+        if token == '}' and self.is_outside_brackets():
+            self._after_struct_type = self._closing_a_type
+
+    def _follow_type_after_bracket(self, token):
+        if token == ']':
+            self._type_after_bracket = 1
+        elif token in ('[', '*') and self._type_after_bracket == 1:
+            pass
+        elif (token[0].isalpha() or token[0] == '_') and self._type_after_bracket:
+            self._type_after_bracket = 2
+        elif token != '.' or self._type_after_bracket != 2:
+            self._type_after_bracket = 0
 
 
 def _init_nested_structure_data(self, *_):
