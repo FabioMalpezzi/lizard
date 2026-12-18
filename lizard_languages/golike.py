@@ -84,9 +84,37 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
     def _member_function(self, tokens):
         self.context.add_to_long_function_name(tokens)
 
+    # Brackets that group the type or pattern of one parameter. A comma
+    # inside them, as in Go "less func(a, b int) bool", does not start
+    # another parameter.
+    _PARAMETER_OPENERS = frozenset('(')
+    _PARAMETER_CLOSERS = frozenset(')')
+    _parameter_nesting = 0
+
+    def _opens_parameter_group(self, token):
+        return token in self._PARAMETER_OPENERS
+
+    def _parameter_group_token(self, token):
+        # What is inside the group goes to the long name of the function
+        # only, so the parameter keeps its name as its last word.
+        self.context.add_to_long_function_name(" " + token)
+
     @CodeStateMachine.read_inside_brackets_then("()", '_expect_function_impl')
     def _function_dec(self, token):
-        if token not in '()':
+        if token == '(' and self.br_count == 1:
+            self._parameter_nesting = 0
+            return
+        nested = self._parameter_nesting > 0
+        if self._opens_parameter_group(token):
+            self._parameter_nesting += 1
+            nested = True
+        elif token in self._PARAMETER_CLOSERS and nested:
+            self._parameter_nesting -= 1
+        if token in ('(', ')'):
+            return
+        if nested:
+            self._parameter_group_token(token)
+        else:
             self.context.parameter(token)
 
     def _expect_function_impl(self, token):

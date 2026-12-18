@@ -198,3 +198,18 @@ class Test_parser_for_Go(unittest.TestCase):
         self.assertEqual(1, len(result))
         self.assertEqual("Get", result[0].name)
         self.assertEqual(1, result[0].parameter_count)
+
+    def test_parameter_of_function_type(self):
+        result = get_go_function_list('''
+            func first(list []int, less func(a, b int) bool) int {
+                return list[0]
+            }
+                ''')
+        self.assertEqual(2, result[0].parameter_count)
+
+    def test_parameter_with_braces_or_brackets_in_its_type(self):
+        result = get_go_function_list('''
+            func wait(done chan struct{}, pairs map[string]Pair[int, string], n int) {
+            }
+                ''')
+        self.assertEqual(3, result[0].parameter_count)

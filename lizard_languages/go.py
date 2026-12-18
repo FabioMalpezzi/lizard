@@ -52,6 +52,10 @@ class GoReader(CodeReader, CCppCommentsMixin):
 class GoStates(GoLikeStates):  # pylint: disable=R0903
     """Distinguish declarations, literals and function types before opening one."""
 
+    # A parameter type can hold commas: map[K]Pair[int, string], func(a, b int).
+    _PARAMETER_OPENERS = frozenset(('(', '[', '{'))
+    _PARAMETER_CLOSERS = frozenset((')', ']', '}'))
+
     def _state_global(self, token):
         if token == 'func':
             self._start_function(token)
