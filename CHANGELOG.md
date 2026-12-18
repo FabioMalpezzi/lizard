@@ -1,5 +1,43 @@
 # Change Log
 
+## 1.26.2+senso.1
+
+First Senso build of 1.26.2: the official 1.26.2 with the fixes of the fork
+that it does not have yet. 1.26.2 has the Rust `loop` in the CCN (PR #857),
+the block in a `match` subject (PR #859) and the commas inside a Rust
+parameter (PR #860); its own rewrites already read the Python inline
+functions of PR #530, the end of Go and Rust functions, the Rust char
+literals, nested comments, raw strings and empty closures, the Java enum
+constants (named differently, see below), annotation defaults, outer class
+names and wildcards, C++ `auto&&` and the -ENS state across files. These are
+no longer carried.
+
+Carried here:
+
+- Rust: the range operators, float literals and `*=` `/=` `%=` are one token,
+  and the fields in `x?.1.0` stay out of float literals (PR #858);
+  `match` and `loop` are nested structures for -ENS (PR #861).
+  Code after an attribute on its line (`#[inline] fn one() {}`) and after a
+  `#` inside a macro (`Token![#]`) is read; an attribute stays one token.
+- Go, Scala, Swift, Zig and Solidity: a parameter of function type, as
+  `less func(a, b int) bool`, is one parameter; in Go so is a parameter with
+  commas in brackets or braces of its type.
+- Go: `<-`, `<<`, `>>`, `&^`, `&^=`, `*=`, `/=`, `%=` and float and imaginary
+  literals are one token, `**` is two; `while` and `catch` are names; for
+  -ENS `select` is a structure, `do` and `try` are names, and the head of a
+  structure runs up to the brace of its body, past `;` and composite literals.
+- C and C++: array parameters (`char *argv[]`, and Java `String names[]`) are
+  counted; a `<` or `>` of an expression no longer acts as a bracket of the
+  parameter list; a parameter that is a pointer to a function returning `void` is counted; a method
+  declared `override final` is reported; of the `#if` branches that leave
+  braces or parentheses unbalanced only one is read (C# keeps reading all).
+- -Eduplicate: a duplicate of a whole file ends at its last line, also with
+  other files before it, and the rate of two whole copies is 100%.
+
+Not carried: the name of a method in a Java enum constant body. 1.26.2 names
+it after the enum (`Operation::apply`), the fork after the constant
+(`PLUS::apply`); the fork follows 1.26.2.
+
 ## 1.26.2
 
 ### New Features
