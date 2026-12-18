@@ -447,3 +447,38 @@ class TestReaderNestedStructureKeywords(unittest.TestCase):
         result = self.analyzer.analyze_source_code(filename, source)
         return [(function.name, function.max_nested_structures)
                 for function in result.function_list]
+
+
+class TestGoNestedStructures(unittest.TestCase):
+
+    def nested_structures(self, code):
+        analyzer = FileAnalyzer(get_extensions([NestedStructure()]))
+        functions = analyzer.analyze_source_code("a.go", code).function_list
+        return [(f.name, f.max_nested_structures) for f in functions]
+
+    def test_select_is_a_structure(self):
+        self.assertEqual([('drain', 2)], self.nested_structures("""
+            func drain(data <-chan int, done <-chan bool) int {
+                total := 0
+                for {
+                    select {
+                    case v := <-data:
+                        total += v
+                    case <-done:
+                        return total
+                    }
+                }
+            }
+            """))
+
+    def test_do_and_try_are_names(self):
+        self.assertEqual([('do', 0), ('run', 1)], self.nested_structures("""
+            func do(b int) {}
+
+            func run(c *Client) int {
+                if c.try() {
+                    return c.do(1)
+                }
+                return 0
+            }
+            """))

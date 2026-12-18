@@ -19,6 +19,10 @@ class GoReader(CodeReader, CCppCommentsMixin):
     # "while" and "catch" are not keywords of Go, and it has no "?"
     _control_flow_keywords = {'if', 'for'}
     _ternary_operators = set()
+    # Nested structures (-ENS): "do" and "try" are names in Go, as in
+    # "c.do(req)", and "select" is a structure.
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'switch', 'select'))
 
     def __init__(self, context):
         super(GoReader, self).__init__(context)
