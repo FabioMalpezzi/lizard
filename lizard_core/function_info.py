@@ -6,7 +6,9 @@ import re
 import itertools
 
 
-_PARAMETER_NAME = re.compile(r'([\w$]+)(\s=.*)?(\s:.*)?$')
+# The name of a parameter ends its text, before the brackets of a C style
+# array ("char * argv [ ]"), a default value ("= 1") or a type (": int").
+_PARAMETER_NAME = re.compile(r'([\w$]+)(\s\[[^\[\]]*\])*(\s=.*)?(\s:.*)?$')
 
 
 class Nesting(object):  # pylint: disable=R0903
