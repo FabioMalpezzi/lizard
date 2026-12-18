@@ -239,3 +239,14 @@ class Test_parser_for_Go(unittest.TestCase):
             }
                 ''')
         self.assertEqual(25, result[0].token_count)
+
+    def test_compound_assignments_are_one_token(self):
+        result = get_go_function_list('''
+            func scale(a int) int {
+                a *= 2
+                a /= 3
+                a %= 5
+                return a
+            }
+                ''')
+        self.assertEqual(20, result[0].token_count)
